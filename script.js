@@ -1,4 +1,5 @@
 var noise = new SimplexNoise();
+var context = null; // reused AudioContext so we can resume on user gesture
 
 const TARGET_WIDTH = 1920;
 const TARGET_HEIGHT = 1080;
@@ -8,30 +9,53 @@ const deformationAmplification = 3;
 const sizeAmplification = 1;
 const noiseAmplification = 5;
 const wireframe = true;
+const SPHERE_OFFSET_X = 30; // shift to the right (scene units)
+const SPHERE_OFFSET_Y = 10; // shift upward (scene units)
+const COLOR_TOP = new THREE.Color(0x7700ff);
+const COLOR_BOTTOM = new THREE.Color(0x00ffff);
+const GRADIENT_DIR = new THREE.Vector3(
+  Math.cos(Math.PI / 6),
+  Math.sin(Math.PI / 6),
+  0
+).normalize(); // 8→2 o'clock (bottom-left to top-right, shallower slope)
 
 var vizInit = function () {
-  var file = document.getElementById("thefile");
   var audio = document.getElementById("audio");
-  var fileLabel = document.querySelector("label.file");
+  var DEFAULT_AUDIO = "./audio_2025-12-15_16-22-31.ogg";
+  audio.src = DEFAULT_AUDIO;
+  audio.loop = true;
+  audio.autoplay = true;
+  audio.load();
 
-  document.onload = function (e) {
-    console.log(e);
-    audio.play();
-    play();
-  };
-  file.onchange = function () {
-    fileLabel.classList.add("normal");
-    audio.classList.add("active");
-    var files = this.files;
+  function startPlayback() {
+    audio.play().catch(function () {
+      /* autoplay blocked, will retry on gesture */
+    });
+    if (context && context.state === "suspended") {
+      context.resume();
+    }
+  }
 
-    audio.src = URL.createObjectURL(files[0]);
-    audio.load();
-    audio.play();
-    play();
-  };
+  audio.addEventListener("canplay", startPlayback, { once: true });
+  window.addEventListener(
+    "click",
+    function () {
+      startPlayback();
+    },
+    { once: true }
+  );
+  window.addEventListener(
+    "touchstart",
+    function () {
+      startPlayback();
+    },
+    { once: true }
+  );
+
+  play();
 
   function play() {
-    var context = new AudioContext();
+    context = new AudioContext();
     var src = context.createMediaElementSource(audio);
     var analyser = context.createAnalyser();
     src.connect(analyser);
@@ -51,17 +75,72 @@ var vizInit = function () {
     renderer.domElement.style.width = `${TARGET_WIDTH}px`;
     renderer.domElement.style.height = `${TARGET_HEIGHT}px`;
 
-    var icosahedronGeometry = new THREE.IcosahedronGeometry(15, 3);
-    var lambertMaterial = new THREE.MeshNormalMaterial({
-      wireframe,
-      side: THREE.FrontSide,
-      transparent: true,
-      opacity: 0.7,
+    function createCircleTexture() {
+      var size = 128;
+      var canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      var ctx = canvas.getContext("2d");
+      var gradient = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        0,
+        size / 2,
+        size / 2,
+        size / 2
+      );
+      gradient.addColorStop(0, "rgba(255,255,255,1)");
+      gradient.addColorStop(0.5, "rgba(255,255,255,0.35)");
+      gradient.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+      var texture = new THREE.CanvasTexture(canvas);
+      texture.needsUpdate = true;
+      return texture;
+    }
+
+    var pointSprite = createCircleTexture();
+
+    var icosahedronGeometry = new THREE.IcosahedronGeometry(15, 4);
+    var radius = icosahedronGeometry.parameters.radius;
+    var minProj = -radius;
+    var maxProj = radius;
+    icosahedronGeometry.colors = icosahedronGeometry.vertices.map(function (v) {
+      var proj = v.dot(GRADIENT_DIR);
+      var t = THREE.Math.clamp((proj - minProj) / (maxProj - minProj), 0, 1);
+      return COLOR_BOTTOM.clone().lerp(COLOR_TOP, t);
     });
 
-    var ball = new THREE.Mesh(icosahedronGeometry, lambertMaterial);
+    var pointsMaterial = new THREE.PointsMaterial({
+      size: 1,
+      vertexColors: THREE.VertexColors,
+      transparent: true,
+      opacity: 0.95,
+      sizeAttenuation: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      map: pointSprite,
+      alphaTest: 0.1,
+    });
+
+    var glowMaterial = new THREE.PointsMaterial({
+      size: 2.6,
+      vertexColors: THREE.VertexColors,
+      transparent: true,
+      opacity: 0.35,
+      sizeAttenuation: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      map: pointSprite,
+      alphaTest: 0.05,
+    });
+
+    var ball = new THREE.Points(icosahedronGeometry, pointsMaterial);
+    var glow = new THREE.Points(icosahedronGeometry, glowMaterial);
     ball.position.set(0, 0, 0);
+    glow.position.copy(ball.position);
     group.add(ball);
+    group.add(glow);
+    group.position.set(SPHERE_OFFSET_X, SPHERE_OFFSET_Y, 0);
 
     var ambientLight = new THREE.AmbientLight("7700ff");
     scene.add(ambientLight);
@@ -132,9 +211,6 @@ var vizInit = function () {
         vertex.multiplyScalar(distance);
       });
       mesh.geometry.verticesNeedUpdate = true;
-      mesh.geometry.normalsNeedUpdate = true;
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeFaceNormals();
     }
 
     function makeRoughGround(mesh, distortionFr) {
@@ -154,7 +230,10 @@ var vizInit = function () {
       mesh.geometry.computeFaceNormals();
     }
 
-    audio.play();
+    setTimeout(() => {
+
+      audio.play();
+    }, 2000)
   }
 };
 
