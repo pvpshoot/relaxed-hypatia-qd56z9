@@ -1,5 +1,9 @@
 var noise = new SimplexNoise();
 
+const TARGET_WIDTH = 1920;
+const TARGET_HEIGHT = 1080;
+const TARGET_ASPECT = TARGET_WIDTH / TARGET_HEIGHT;
+
 const deformationAmplification = 3;
 const sizeAmplification = 1;
 const noiseAmplification = 5;
@@ -37,18 +41,15 @@ var vizInit = function () {
     var dataArray = new Uint8Array(bufferLength);
     var scene = new THREE.Scene();
     var group = new THREE.Group();
-    var camera = new THREE.PerspectiveCamera(
-      45,
-      window.innerWidth / window.innerHeight,
-      0.1,
-      1000
-    );
+    var camera = new THREE.PerspectiveCamera(45, TARGET_ASPECT, 0.1, 1000);
     camera.position.set(0, 0, 100);
     camera.lookAt(scene.position);
     scene.add(camera);
 
     var renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(TARGET_WIDTH, TARGET_HEIGHT, false);
+    renderer.domElement.style.width = `${TARGET_WIDTH}px`;
+    renderer.domElement.style.height = `${TARGET_HEIGHT}px`;
 
     var icosahedronGeometry = new THREE.IcosahedronGeometry(15, 3);
     var lambertMaterial = new THREE.MeshNormalMaterial({
@@ -75,8 +76,6 @@ var vizInit = function () {
     scene.add(group);
 
     document.getElementById("out").appendChild(renderer.domElement);
-
-    window.addEventListener("resize", onWindowResize, false);
 
     render();
 
@@ -112,12 +111,6 @@ var vizInit = function () {
       group.rotation.y += 0.001;
       renderer.render(scene, camera);
       requestAnimationFrame(render);
-    }
-
-    function onWindowResize() {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
     }
 
     function makeRoughBall(mesh, bassFr, treFr) {
